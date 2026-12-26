@@ -582,6 +582,49 @@ class TestStripLoopBoundaries:
     The loop runs while worst_ratio(sizes[:i]) >= worst_ratio(sizes[:i+1]).
     """
 
+    def test_sorted_strips_bound_rectangle_count(self, monkeypatch):
+        from graphistry.layout.gib import _squarify as sq
+
+        layout = sq._layout
+        built = 0
+
+        def count_layout(*args, **kwargs):
+            nonlocal built
+            rects = layout(*args, **kwargs)
+            built += len(rects)
+            return rects
+
+        monkeypatch.setattr(sq, "_layout", count_layout)
+        sizes = [1.0] * 100
+        result = sq.squarify(sizes, 0, 0, 10, 10)
+        assert len(result) == len(sizes)
+        assert built <= 2 * len(sizes)
+
+    @pytest.mark.parametrize("values,dx,dy", [
+        ([1, 1], 10, 10),  # exact tie
+        ([1] * 6, 11, 11),  # sensitive to division order
+        ([1] * 30, 9, 9),  # sensitive to prefix summation
+        ([8, 4, 4, 1, 1], 3, 9),
+        ([1, 5], 10, 10),  # unsorted input
+    ])
+    def test_exact_strip_choices(self, values, dx, dy):
+        from graphistry.layout.gib import _squarify as sq
+
+        sizes = sq.normalize_sizes(values, dx, dy)
+        x, y = 3, -2
+        actual = sq.squarify(iter(sizes), x, y, dx, dy)
+
+        # Compare against scoring every rectangle on this Python version.
+        expected = []
+        while sizes:
+            i = 1
+            while i < len(sizes) and sq._worst_ratio(sizes[:i], x, y, dx, dy) >= sq._worst_ratio(sizes[:i + 1], x, y, dx, dy):
+                i += 1
+            expected.extend(sq._layout(sizes[:i], x, y, dx, dy))
+            x, y, dx, dy = sq._leftover(sizes[:i], x, y, dx, dy)
+            sizes = sizes[i:]
+        assert actual == expected
+
     def test_loop_exits_at_i1_when_adding_worsens(self, impl):
         """
         [1, 1] on 10x10: adding 2nd item always worsens ratio (both equal,

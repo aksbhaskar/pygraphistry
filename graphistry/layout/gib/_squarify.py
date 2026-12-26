@@ -14,6 +14,7 @@ ease of verification. Pure Python — no external dependencies.
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import List
 
 
@@ -78,6 +79,19 @@ def _worst_ratio(sizes: List[float], x: float, y: float, dx: float, dy: float) -
     return max(ratios)
 
 
+def _sorted_worst_ratio(sizes: List[float], x: float, y: float, dx: float, dy: float) -> float:
+    """Score a descending strip of positive sizes without building its rectangles."""
+    thickness = sum(sizes) / (dy if dx >= dy else dx)
+    if 0 < thickness and isfinite(thickness):
+        # Only the shortest and longest cells can win. Match _layout's sum
+        # and division order exactly because rounding can change a tie.
+        shortest = sizes[-1] / thickness
+        longest = sizes[0] / thickness
+        if shortest > 0 and isfinite(longest):
+            return max(thickness / shortest, longest / thickness)
+    return _worst_ratio(sizes, x, y, dx, dy)
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -127,22 +141,31 @@ def squarify(sizes, x: float, y: float, dx: float, dy: float) -> List[dict]:
     """
     sizes = list(map(float, sizes))
 
-    if len(sizes) == 0:
-        return []
+    if len(sizes) < 2:
+        return _layout(sizes, x, y, dx, dy) if sizes else []
 
-    if len(sizes) == 1:
-        return _layout(sizes, x, y, dx, dy)
+    descending = isfinite(sizes[0]) and all(a >= b > 0 for a, b in zip(sizes, sizes[1:]))
+    rects: List[dict] = []
+    start = 0
+    while start + 1 < len(sizes):
+        score = _worst_ratio
+        if descending and dx > 0 and dy > 0 and isfinite(dx) and isfinite(dy):
+            score = _sorted_worst_ratio
 
-    # Find the split point: greedily add items to the current strip while
-    # the worst aspect ratio keeps improving.
-    i = 1
-    while i < len(sizes) and _worst_ratio(sizes[:i], x, y, dx, dy) >= _worst_ratio(
-        sizes[: i + 1], x, y, dx, dy
-    ):
-        i += 1
+        # Grow the strip greedily, scoring each candidate just once.
+        end = start + 1
+        best = score(sizes[start:end], x, y, dx, dy)
+        while end < len(sizes):
+            candidate = score(sizes[start:end + 1], x, y, dx, dy)
+            if not best >= candidate:
+                break
+            best = candidate
+            end += 1
 
-    current = sizes[:i]
-    remaining = sizes[i:]
-
-    lx, ly, ldx, ldy = _leftover(current, x, y, dx, dy)
-    return _layout(current, x, y, dx, dy) + squarify(remaining, lx, ly, ldx, ldy)
+        current = sizes[start:end]
+        rects.extend(_layout(current, x, y, dx, dy))
+        x, y, dx, dy = _leftover(current, x, y, dx, dy)
+        start = end
+    if start < len(sizes):
+        rects.extend(_layout(sizes[start:], x, y, dx, dy))
+    return rects
