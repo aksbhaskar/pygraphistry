@@ -56,7 +56,7 @@ class GraphBase(object):
             s = x.component
         # check if graph is connected:
         for v in self.vertices():
-            if v.component is None or (v.component != s):
+            if v.component is None or (v.component is not s and v.component != s):
                 raise ValueError("unconnected Vertex %s" % v.data)
             else:
                 v.component = self
