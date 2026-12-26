@@ -108,3 +108,8 @@ plans/
 tmp/
 test_env/
 .claude/
+
+# Local workspace files
+AGENTS.md
+.[Cc]odex/
+settings.local.json
