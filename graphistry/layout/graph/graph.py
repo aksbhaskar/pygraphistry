@@ -3,6 +3,7 @@
 
 from typing import List
 from .graphBase import GraphBase
+from .vertex import Vertex
 from graphistry.layout.utils import Poset
 from graphistry.util import setup_logger
 import pandas as np
@@ -70,30 +71,42 @@ class Graph(object):
             edges = []
         self.directed = directed
 
+        standard = True
         for v in vertices:
             v.component = Poset([v])  # at first, every vertex is its own component
+            standard = standard and type(v) is Vertex
         components = [v.component for v in vertices]
-        # then pass through edges and union associated vertices such that
-        # CV finally holds only connected sets:
+        # Distinct Vertex objects form disjoint sets. Identity lookups avoid
+        # comparing whole sets, while repeated or custom vertices keep list semantics.
+        active = {id(c): c for c in components} if standard else {}
+        indexed = standard and len(active) == len(components)
+        if indexed:
+            components.clear()
+        else:
+            active.clear()
         for e in edges:
             x = e.v[0]
             y = e.v[1]
-            assert x in vertices
-            assert y in vertices
-            assert x.component in components
-            assert y.component in components
+            if indexed:
+                assert isinstance(x, Vertex) and isinstance(y, Vertex)
+                assert id(x.component) in active and x in x.component
+                assert id(y.component) in active and y in y.component
+            else:
+                assert x in vertices and y in vertices
+                assert x.component in components and y.component in components
             e.attach()
-            if x.component != y.component:
-                # merge y.component into x.component :
-                x.component.update(y.component)
-                # update set list (MUST BE DONE BEFORE UPDATING REFS!)
+            if x.component is y.component or (not indexed and x.component == y.component):
+                continue
+            x.component.update(y.component)
+            if indexed:
+                del active[id(y.component)]
+            else:
                 components.remove(y.component)
-                # update reference:
-                for z in y.component:
-                    z.component = x.component
+            for z in y.component:
+                z.component = x.component
         # create the components
         self.components = []
-        for vertices in components:
+        for vertices in active.values() if indexed else components:
             edge_set = set()
             for v in vertices:
                 edge_set.update(v.e)
